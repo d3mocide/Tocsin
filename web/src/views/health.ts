@@ -90,7 +90,7 @@ function card(sample: HealthSample, series: number[]): HTMLElement {
  * variable-width grid cell instead of a fixed-width table column --
  * `viewBox` keeps the polyline's own coordinate math independent of the
  * rendered size. */
-function sparkline(series: number[], dead: boolean): SVGElement {
+export function sparkline(series: number[], dead: boolean): SVGElement {
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   svg.setAttribute("class", "sparkline");
   svg.setAttribute("viewBox", `0 0 ${SPARKLINE_WIDTH} ${SPARKLINE_HEIGHT}`);

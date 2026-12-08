@@ -241,7 +241,7 @@ export class WeatherDashboardView {
           el("h3", { text: "Offgrid Mode — Internet Weather Feed Unavailable" }),
           el("p", {
             class: "empty",
-            text: "Tocsin is operating in autonomous offgrid mode with zero external network connectivity. Routine NWR voice broadcasts, SAME emergency decoding, and local SDR spectrum feeds remain 100% active.",
+            text: "Tocsin is operating in autonomous offgrid mode with zero external network connectivity. Routine NWR voice broadcasts, SAME emergency decoding, and the local receiver remain 100% active.",
           }),
         ),
       );

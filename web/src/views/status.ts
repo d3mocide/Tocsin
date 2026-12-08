@@ -128,6 +128,13 @@ function describeDetail(row: ServiceRow): ServiceDetail | null {
     }
     return null;
   }
+  if (row.service === "sdr_rx" && detail.input === "audio") {
+    const audio = detail.audio as { site?: string; channel?: string; source?: string } | undefined;
+    return {
+      text: `radio line-in${audio?.channel ? ` \u00b7 ${audio.channel}` : ""}`,
+      title: `Receiving a weather radio's audio through the sound card${audio?.source ? ` (${audio.source})` : ""}. Set with SDR_RX_AUDIO_INPUT.`,
+    };
+  }
   if (row.service === "sdr_rx") {
     const running = detail.devices_running;
     const configured = detail.devices_configured;

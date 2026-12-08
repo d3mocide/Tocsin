@@ -1,5 +1,6 @@
 import { byIdOptional, el, replaceChildren } from "../dom";
 import { tierOf } from "../format";
+import { inputMode } from "../input_mode";
 import type { Store } from "../store";
 
 /**
@@ -57,7 +58,8 @@ export function renderStats(container: HTMLElement, store: Store): void {
 
   // RF Health Pipeline Status
   const healthSamples = Array.from(health.values());
-  const rfTotal = healthSamples.length || 7;
+  const audioInput = inputMode(store.state.services) === "audio";
+  const rfTotal = healthSamples.length || (audioInput ? 1 : 7);
   const rfAlive = healthSamples.filter((s) => !s.dead).length;
   const rfHealthy = rfAlive > 0;
 
@@ -119,8 +121,8 @@ export function renderStats(container: HTMLElement, store: Store): void {
           "div",
           { class: "telemetry-item" },
           el("span", { class: `pipeline-dot ${rfHealthy ? "dot-alive" : "dot-dead"}`, attrs: { "aria-hidden": "true" } }),
-          el("span", { class: "telemetry-label", text: "RF SDR:" }),
-          el("span", { class: "telemetry-value", text: `${rfAlive}/${rfTotal} Channels Live` }),
+          el("span", { class: "telemetry-label", text: audioInput ? "Radio:" : "RF SDR:" }),
+          el("span", { class: "telemetry-value", text: audioInput ? (rfAlive ? "Line-in live" : "No audio") : `${rfAlive}/${rfTotal} Channels Live` }),
         ),
         el(
           "div",

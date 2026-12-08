@@ -1604,6 +1604,93 @@ body {
   display: block;
 }
 
+/* ---- radio line-in (SDR_RX_INPUT=audio) --------------------------- */
+
+/* One radio has no spectrum to show. */
+body[data-input="audio"] #spectrum-panel { display: none; }
+
+.audio-input {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.7rem 0.8rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-deep);
+}
+
+.audio-input .health-card-head .badge { margin-left: auto; }
+
+.audio-meter {
+  position: relative;
+  height: 14px;
+  border-radius: 7px;
+  background: rgb(255 255 255 / 6%);
+  overflow: hidden;
+}
+
+.audio-meter-fill {
+  height: 100%;
+  border-radius: 7px;
+  background: linear-gradient(90deg, var(--confirmed), var(--accent));
+  transition: width 0.4s ease-out;
+}
+
+.audio-meter-fill.audio-quiet,
+.audio-meter-fill.audio-silent { background: var(--rf-only); }
+.audio-meter-fill.audio-clipping { background: linear-gradient(90deg, var(--rf-only), var(--dead)); }
+.audio-meter-fill.audio-dead { background: var(--dead); }
+
+.audio-meter-peak,
+.audio-meter-silence {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+}
+
+.audio-meter-peak { background: var(--text); }
+.audio-meter-silence { background: var(--dead); opacity: 0.6; }
+
+.audio-scale {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.65rem;
+  color: var(--text-dim);
+}
+
+.audio-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(80px, 1fr));
+  gap: 0.4rem;
+}
+
+.audio-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+}
+
+.audio-stat-label {
+  font-size: 0.65rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+}
+
+.audio-stat-value { font-size: 0.85rem; }
+.audio-stat.warn .audio-stat-value { color: var(--rf-only); }
+
+.audio-source {
+  font-size: 0.7rem;
+  color: var(--text-dim);
+  overflow-wrap: anywhere;
+}
+
+.health-summary { margin: 0; font-size: 0.8rem; }
+.health-summary.warn { color: var(--rf-only); }
+.health-summary.bad { color: var(--dead); }
+
 /* ---- spectrum ----------------------------------------------------- */
 
 #spectrum-canvas {

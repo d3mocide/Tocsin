@@ -489,7 +489,7 @@ export class MapView {
           <div class="map-popup-title">Receiver Base Station</div>
           <div class="map-popup-sub">
             <b>Location:</b> ${lat.toFixed(4)}°, ${lon.toFixed(4)}°<br/>
-            <b>RF Receiver:</b> Active SDR Monitoring
+            <b>RF Receiver:</b> Active NWR Monitoring
           </div>
         </div>
       `);

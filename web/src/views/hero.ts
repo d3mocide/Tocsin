@@ -1,7 +1,8 @@
 import { el, replaceChildren } from "../dom";
 import { expiresAt, isActive, tierOf } from "../format";
 import { getWeatherNow } from "../scene";
-import type { Store } from "../store";
+import { AUDIO_STATE_TEXT, audioDetail, audioState } from "../input_mode";
+import { healthKey, type Store } from "../store";
 
 function chip(label: string, value: string, tone = ""): HTMLElement {
   return el("div", { class: `hero-chip ${tone}`.trim() }, el("span", { class: "hero-chip-label", text: label }), el("span", { class: "hero-chip-value", text: value }));
@@ -34,10 +35,14 @@ export function renderHero(container: HTMLElement, store: Store): void {
 
   const channels = Array.from(health.values());
   const alive = channels.filter((sample) => !sample.dead).length;
+  const audio = audioDetail(store.state.services);
+  const audioNow = audio ? audioState(audio, health.get(healthKey(audio.site, audio.channel))?.dead ?? false) : null;
   const chips = el(
     "div",
     { class: "hero-chips" },
-    chip("RF channels", channels.length ? `${alive}/${channels.length}` : "\u2014", channels.length && alive < channels.length ? "warn" : ""),
+    audio && audioNow
+      ? chip("Radio input", AUDIO_STATE_TEXT[audioNow].label, audioNow === "live" ? "" : "warn")
+      : chip("RF channels", channels.length ? `${alive}/${channels.length}` : "\u2014", channels.length && alive < channels.length ? "warn" : ""),
     chip("Active alerts", String(active.length)),
     chip("Dispatched", stats ? String(stats.dispatch.sent) : "\u2014"),
   );

@@ -29,6 +29,8 @@ import { AlertFeedView } from "./views/alerts";
 import { mountFilters } from "./views/filters";
 import { ForecastView } from "./views/forecast";
 import { renderHealth } from "./views/health";
+import { renderAudioInput } from "./views/audio_input";
+import { inputMode } from "./input_mode";
 import { renderHero } from "./views/hero";
 import { MapView } from "./views/map";
 import { WaterfallView } from "./views/spectrum";
@@ -144,10 +146,13 @@ async function main(): Promise<void> {
     if (touched("system")) weatherDashboardView.render();
     if (touched("system", "alerts")) mapView.render();
     if (touched("connection")) renderConnection(byId("connection-status"), store);
-    if (touched("stats")) renderStats(byId("stats"), store);
+    if (touched("stats", "services")) renderStats(byId("stats"), store);
     if (touched("services", "clock")) renderServices(byId("services"), store);
     if (touched("stats")) renderDispatchSummary(byId("dispatch"), store);
-    if (touched("health", "clock")) renderHealth(byId("rf-health"), store);
+    if (touched("services")) applyInputMode();
+    if (touched("health", "clock", "services")) {
+      (inputMode(store.state.services) === "audio" ? renderAudioInput : renderHealth)(byId("rf-health"), store);
+    }
     if (touched("streams", "system")) streamsView.render();
     if (touched("activity", "clock")) {
       renderDashboardLiveTranscripts(byId("dashboard-live-transcripts"), store);
@@ -156,7 +161,7 @@ async function main(): Promise<void> {
     if (touched("activity", "alerts", "system", "clock")) renderActivity(byId("activity"), store);
     if (touched("alerts", "filters", "system", "clock")) alertsView.render();
     if (touched("alerts")) refreshFilterSites();
-    if (touched("system", "alerts", "health", "stats", "clock")) renderHero(byId("hero"), store);
+    if (touched("system", "alerts", "health", "stats", "clock", "services")) renderHero(byId("hero"), store);
     if (touched("alerts", "clock", "system")) {
       setScene({ alarm: pinnedAlarm() ?? alarmLevel() });
       document.body.classList.toggle("alerts-active", Array.from(store.state.alerts.values()).some((alert) => isActive(alert)));
@@ -254,7 +259,16 @@ async function main(): Promise<void> {
 
   renderAll();
 
+  // Audio mode has no spectrum: the panel is hidden and the polls stop asking for it.
+  function applyInputMode(): void {
+    const mode = inputMode(store.state.services);
+    if (mode) document.body.dataset.input = mode;
+    else delete document.body.dataset.input;
+    byId("rf-health-heading").textContent = mode === "audio" ? "Radio input" : "RF channels";
+  }
+
   async function refreshSpectrumSites(): Promise<void> {
+    if (inputMode(store.state.services) === "audio") return;
     await store.load("spectrum", fetchSpectrumSites, (sites, state) => {
       state.spectrumSites = sites;
       if (!state.spectrumSite || !sites.includes(state.spectrumSite)) {
@@ -270,6 +284,7 @@ async function main(): Promise<void> {
   }
 
   async function refreshSpectrum(): Promise<void> {
+    if (inputMode(store.state.services) === "audio") return;
     const site = store.state.spectrumSite;
     if (!site) {
       waterfall.push(null);

@@ -26,6 +26,9 @@ function parseStationsYaml(content: string): Record<string, any> {
   return stations;
 }
 
+// `MOCK_INPUT=audio npm run dev` previews the radio line-in layout instead of the SDR one.
+const MOCK_AUDIO = process.env.MOCK_INPUT === "audio";
+
 /**
  * Vite plugin that serves mock data for UI development when no backend API is running.
  * Provides realistic alerts, health metrics, spectrum snapshots, services, and live SSE event streams.
@@ -65,8 +68,8 @@ export function mockApiPlugin(): Plugin {
 
           const interval = setInterval(() => {
             const mockHealth = {
-              site: "PDX",
-              channel: "WX5",
+              site: MOCK_AUDIO ? "HOME" : "PDX",
+              channel: MOCK_AUDIO ? "WX1" : "WX5",
               sampled_at: new Date().toISOString(),
               rms: 0.12 + Math.random() * 0.05,
               power: -45.0 + Math.random() * 2,
@@ -170,7 +173,12 @@ export function mockApiPlugin(): Plugin {
         if (reqPath === "/services") {
           const now = new Date().toISOString();
           return res.end(JSON.stringify([
-            { service: "sdr-rx", status: "up", expected: true, updated_at: now, age_seconds: 2, detail: { devices: 1 } },
+            {
+              service: "sdr_rx", status: "up", expected: true, updated_at: now, age_seconds: 2,
+              detail: MOCK_AUDIO
+                ? { input: "audio", sites: ["HOME"], devices_configured: 1, devices_running: 1, audio: { site: "HOME", channel: "WX1", source: "alsa_input.mock-line-in", silence_dbfs: -50, silent_s: 0, rms_dbfs: -18 + Math.random() * 3, peak_dbfs: -6, clipped_pct: 0 } }
+                : { input: "sdr", sites: ["PDX"], devices_configured: 1, devices_running: 1 },
+            },
             { service: "same-decoder", status: "up", expected: true, updated_at: now, age_seconds: 3, detail: {} },
             { service: "live-audio", status: "up", expected: true, updated_at: now, age_seconds: 2, detail: {} },
             { service: "segment-capture", status: "up", expected: true, updated_at: now, age_seconds: 1, detail: {} },
@@ -193,6 +201,10 @@ export function mockApiPlugin(): Plugin {
           }));
         }
 
+        if (reqPath === "/health" && MOCK_AUDIO) {
+          return res.end(JSON.stringify([{ site: "HOME", channel: "WX1", sampled_at: new Date().toISOString(), rms: 0.13, power: 0.017, dead: false }]));
+        }
+
         if (reqPath === "/health") {
           return res.end(JSON.stringify([
             { site: "PDX", channel: "WX5", sampled_at: new Date().toISOString(), rms: 0.15, power: -42.0, dead: false },
@@ -206,6 +218,10 @@ export function mockApiPlugin(): Plugin {
           const now = Date.now();
           for (let i = 20; i >= 0; i--) {
             const time = new Date(now - i * 60 * 1000).toISOString();
+            if (MOCK_AUDIO) {
+              points.push({ site: "HOME", channel: "WX1", bucket: time, rms: 0.12 + Math.sin(i / 2) * 0.03, power: 0.015, dead: false });
+              continue;
+            }
             points.push(
               { site: "PDX", channel: "WX5", bucket: time, rms: 0.14 + Math.sin(i / 2) * 0.02, power: -42.0, dead: false },
               { site: "PDX", channel: "WX6", bucket: time, rms: 0.11 + Math.cos(i / 2) * 0.02, power: -46.0, dead: false },
