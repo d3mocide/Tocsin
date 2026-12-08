@@ -49,7 +49,50 @@ def _build_redis_client():
     return redis_lib.from_url(redis_url)
 
 
+def _run_audio_input(raw: str) -> None:
+    from .audio_input import AudioInputPipeline, AudioInputSource, ffmpeg_command, parse_audio_input
+
+    try:
+        cfg = parse_audio_input(raw)
+    except ValueError as exc:
+        print(f"sdr-rx: bad SDR_RX_AUDIO_INPUT={raw!r}: {exc}", file=sys.stderr)
+        sys.exit(1)
+    bind_addr = os.environ.get("SDR_RX_ZMQ_BIND", DEFAULT_ZMQ_BIND)
+    ring_dir = Path(os.environ.get("SDR_RX_RING_BUFFER_DIR", str(DEFAULT_RING_BUFFER_DIR)))
+    stt_channels = {c.strip().upper() for c in os.environ.get("LIVE_AUDIO_CHANNELS", "").split(",") if c.strip()}
+    publisher = Publisher(bind_addr)
+    redis_client = _build_redis_client()
+    health_sink = None
+    if redis_client is not None:
+        from .redis_sink import RedisStreamHealthSink
+
+        health_sink = RedisStreamHealthSink(redis_client)
+    pipeline = AudioInputPipeline(
+        cfg.site,
+        cfg.channel,
+        publisher,
+        ChannelRingBuffer(ring_dir / cfg.site, cfg.channel),
+        health=HealthTracker(sink=health_sink),
+        live=not stt_channels or cfg.channel in stt_channels,
+    )
+    source = AudioInputSource(ffmpeg_command(cfg.source))
+    print(f"sdr-rx: audio input {cfg.source!r} -> {cfg.site}/{cfg.channel}")
+    thread = threading.Thread(target=pipeline.run_forever, args=(source,), name=f"sdr-rx-{cfg.site}", daemon=True)
+    thread.start()
+    heartbeat = heartbeat_module.build(redis_client)
+    while thread.is_alive():
+        if heartbeat is not None:
+            heartbeat.beat(sites=[cfg.site], devices_configured=1, devices_running=1, input="audio")
+        time.sleep(1.0)
+
+
 def main() -> None:
+    # Before the rtl-sdr checks: a sound-card station has no dongle to guard.
+    raw_audio = os.environ.get("SDR_RX_AUDIO_INPUT", "")
+    if raw_audio.strip():
+        _run_audio_input(raw_audio)
+        return
+
     try:
         assert_rtlsdr_module_not_loaded()
     except ConflictingKernelModuleError as exc:

@@ -2949,3 +2949,16 @@ verified). Phase 2's real-SAME-decode gap (the last thing this note used to flag
 - `tests/test_channelizer.py` hardcodes 48 bins; 10 tests fail under `SDR_RX_NUM_BINS=12` (before and
   after this change), so the production plan has no channelizer test coverage.
 - Prod still runs the old image; this takes effect on the next image build/deploy.
+
+### 2026-12-07 -- Sound-card input (radio line-out instead of an RTL-SDR)
+
+- `sdr_rx` takes `SDR_RX_AUDIO_INPUT=site:channel:source`: ffmpeg reads a PulseAudio/PipeWire source at
+  `BIN_RATE_HZ`, and `AudioInputPipeline` feeds the same ring buffer, health signal and both ZMQ topics as one
+  channelizer bin, so same-decoder, live-audio, segment-capture and stt-worker run unchanged. No squelch on the
+  live feed (the radio squelches itself; `Squelch` keys on discriminator noise a line-out lacks).
+- `compose.audio.yaml` replaces `compose.sdr.yaml` for such a station (mounts the host's pulse socket).
+- Why: an SDR running a seven-channel decoder for one local station is a waste of a dongle; a handheld weather
+  radio into a sound card frees it.
+- Verified on a laptop (HD 838WB radio into the headset jack, hybrid mode, remote Whisper): live transcripts of
+  the forecast on `LAPTOP/WX1` within a minute of start. Not yet verified: a SAME header through this path
+  (needs a weekly test or a recorded header played into the line-in).

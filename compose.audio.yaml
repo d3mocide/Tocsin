@@ -1,0 +1,12 @@
+# Tocsin -- sound-card input overlay: a weather radio's line-out instead of an RTL-SDR.
+# Use in place of compose.sdr.yaml: COMPOSE_FILE=compose.yaml:compose.audio.yaml
+# sdr-rx reads SDR_RX_AUDIO_INPUT (site:channel:source) through the host's PipeWire/PulseAudio socket;
+# list source names with `pactl list short sources`.
+
+services:
+  sdr-rx:
+    environment:
+      SDR_RX_AUDIO_INPUT: ${SDR_RX_AUDIO_INPUT:-}
+      PULSE_SERVER: unix:/run/pulse/native
+    volumes:
+      - ${TOCSIN_PULSE_SOCKET:-/run/user/1000/pulse/native}:/run/pulse/native
