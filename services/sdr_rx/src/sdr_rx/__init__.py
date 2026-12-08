@@ -49,14 +49,43 @@ def _build_redis_client():
     return redis_lib.from_url(redis_url)
 
 
-def _run_audio_input(raw: str) -> None:
-    from .audio_input import AudioInputPipeline, AudioInputSource, ffmpeg_command, parse_audio_input
+INPUT_SDR = "sdr"
+INPUT_AUDIO = "audio"
 
+
+def _input_mode() -> str:
+    mode = os.environ.get("SDR_RX_INPUT", "").strip().lower() or INPUT_SDR
+    if mode not in (INPUT_SDR, INPUT_AUDIO):
+        print(f"sdr-rx: SDR_RX_INPUT={mode!r} is not 'sdr' or 'audio'.", file=sys.stderr)
+        sys.exit(1)
+    return mode
+
+
+def _run_audio_input() -> None:
+    from .audio_input import (
+        SILENCE_DBFS,
+        AudioInputPipeline,
+        AudioInputSource,
+        LevelMeter,
+        ffmpeg_command,
+        parse_audio_input,
+        silence_rms,
+    )
+
+    raw = os.environ.get("SDR_RX_AUDIO_INPUT", "")
     try:
         cfg = parse_audio_input(raw)
     except ValueError as exc:
         print(f"sdr-rx: bad SDR_RX_AUDIO_INPUT={raw!r}: {exc}", file=sys.stderr)
         sys.exit(1)
+    if cfg is None:
+        print(
+            "sdr-rx: SDR_RX_INPUT=audio needs SDR_RX_AUDIO_INPUT='site:channel:source' "
+            "-- run 'make audio-sources' to list source names.",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+    silence_dbfs = float(os.environ.get("SDR_RX_AUDIO_SILENCE_DBFS", SILENCE_DBFS))
     bind_addr = os.environ.get("SDR_RX_ZMQ_BIND", DEFAULT_ZMQ_BIND)
     ring_dir = Path(os.environ.get("SDR_RX_RING_BUFFER_DIR", str(DEFAULT_RING_BUFFER_DIR)))
     stt_channels = {c.strip().upper() for c in os.environ.get("LIVE_AUDIO_CHANNELS", "").split(",") if c.strip()}
@@ -72,26 +101,35 @@ def _run_audio_input(raw: str) -> None:
         cfg.channel,
         publisher,
         ChannelRingBuffer(ring_dir / cfg.site, cfg.channel),
-        health=HealthTracker(sink=health_sink),
+        health=HealthTracker(sink=health_sink, rms_threshold=silence_rms(silence_dbfs)),
         live=not stt_channels or cfg.channel in stt_channels,
+        level=LevelMeter(silence_dbfs=silence_dbfs),
     )
     source = AudioInputSource(ffmpeg_command(cfg.source))
-    print(f"sdr-rx: audio input {cfg.source!r} -> {cfg.site}/{cfg.channel}")
+    print(f"sdr-rx: audio input {cfg.source!r} -> {cfg.site}/{cfg.channel}", flush=True)
     thread = threading.Thread(target=pipeline.run_forever, args=(source,), name=f"sdr-rx-{cfg.site}", daemon=True)
     thread.start()
     heartbeat = heartbeat_module.build(redis_client)
     while thread.is_alive():
         if heartbeat is not None:
-            heartbeat.beat(sites=[cfg.site], devices_configured=1, devices_running=1, input="audio")
+            heartbeat.beat(
+                input=INPUT_AUDIO,
+                sites=[cfg.site],
+                devices_configured=1,
+                devices_running=1,
+                audio={"site": cfg.site, "channel": cfg.channel, "source": cfg.source,
+                       "silence_dbfs": silence_dbfs, **pipeline.level.snapshot()},
+            )  # fmt: skip
         time.sleep(1.0)
 
 
 def main() -> None:
     # Before the rtl-sdr checks: a sound-card station has no dongle to guard.
-    raw_audio = os.environ.get("SDR_RX_AUDIO_INPUT", "")
-    if raw_audio.strip():
-        _run_audio_input(raw_audio)
+    if _input_mode() == INPUT_AUDIO:
+        _run_audio_input()
         return
+    if os.environ.get("SDR_RX_AUDIO_INPUT", "").strip():
+        print("sdr-rx: SDR_RX_AUDIO_INPUT is ignored unless SDR_RX_INPUT=audio", file=sys.stderr)
 
     try:
         assert_rtlsdr_module_not_loaded()
@@ -236,6 +274,7 @@ def main() -> None:
     # be indistinguishable from the whole process being gone.
     while any(thread.is_alive() for thread in threads):
         heartbeat.beat(
+            input=INPUT_SDR,
             sites=started_sites,
             devices_configured=len(devices),
             devices_running=sum(1 for thread in threads if thread.is_alive()),

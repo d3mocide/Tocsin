@@ -106,3 +106,46 @@ def test_main_without_devices_does_not_require_the_usb_bus(monkeypatch, capsys):
     main()
 
     assert "no devices configured" in capsys.readouterr().out
+
+
+def test_main_rejects_an_unknown_input_mode(monkeypatch, capsys):
+    monkeypatch.setenv("SDR_RX_INPUT", "radio")
+    with pytest.raises(SystemExit) as exc_info:
+        main()
+    assert exc_info.value.code == 1
+    assert "SDR_RX_INPUT" in capsys.readouterr().err
+
+
+def test_audio_mode_without_a_source_fails_with_a_pointer(monkeypatch, capsys):
+    monkeypatch.setenv("SDR_RX_INPUT", "audio")
+    monkeypatch.delenv("SDR_RX_AUDIO_INPUT", raising=False)
+    with pytest.raises(SystemExit) as exc_info:
+        main()
+    assert exc_info.value.code == 1
+    err = capsys.readouterr().err
+    assert "SDR_RX_AUDIO_INPUT" in err
+    assert "make audio-sources" in err
+
+
+def test_audio_mode_skips_the_rtl_sdr_host_checks(monkeypatch):
+    def fail():
+        raise AssertionError("rtl-sdr checks must not run in audio mode")
+
+    monkeypatch.setenv("SDR_RX_INPUT", "audio")
+    monkeypatch.setenv("SDR_RX_AUDIO_INPUT", "HOME:WX1")
+    monkeypatch.setattr(sdr_rx, "assert_rtlsdr_module_not_loaded", fail)
+    monkeypatch.setattr(sdr_rx, "assert_usb_bus_mapped", fail)
+    with pytest.raises(SystemExit) as exc_info:
+        main()
+    assert exc_info.value.code == 1
+
+
+def test_sdr_mode_ignores_an_audio_source_loudly(monkeypatch, capsys):
+    monkeypatch.delenv("SDR_RX_INPUT", raising=False)
+    monkeypatch.delenv("SDR_RX_DEVICES", raising=False)
+    monkeypatch.setenv("SDR_RX_AUDIO_INPUT", "HOME:WX1:default")
+    monkeypatch.setattr(sdr_rx, "assert_rtlsdr_module_not_loaded", lambda: None)
+    main()
+    out = capsys.readouterr()
+    assert "ignored unless SDR_RX_INPUT=audio" in out.err
+    assert "no devices configured" in out.out

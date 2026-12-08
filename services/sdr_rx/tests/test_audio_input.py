@@ -91,3 +91,52 @@ def test_run_forever_reopens_a_dead_source(tmp_path, monkeypatch):
     pipeline.run_forever(source, stop=lambda: source.reads >= 4)
     assert source.reopened == 1
     assert sum(1 for c in publisher.calls if c[0] == "same") == 3
+
+
+class FakeClock:
+    def __init__(self):
+        self.t = 0.0
+
+    def __call__(self):
+        return self.t
+
+
+def test_level_meter_reports_rms_peak_and_clipping():
+    clock = FakeClock()
+    meter = audio_input.LevelMeter(clock=clock)
+    meter.add(_tone(amplitude=0.5))
+    snap = meter.snapshot()
+    assert snap["rms_dbfs"] == pytest.approx(-9.0, abs=0.1)
+    assert snap["peak_dbfs"] == pytest.approx(-6.0, abs=0.1)
+    assert snap["clipped_pct"] == 0
+    assert snap["silent_s"] == 0
+
+    meter.add(np.ones(1_000, dtype=np.float32))
+    assert meter.snapshot()["clipped_pct"] > 0
+
+
+def test_level_meter_counts_silence_and_forgets_old_chunks():
+    clock = FakeClock()
+    meter = audio_input.LevelMeter(window_s=10, clock=clock)
+    meter.add(_tone(amplitude=0.5))
+    clock.t = 5
+    meter.add(np.full(1_000, 1e-4, dtype=np.float32))
+    assert meter.snapshot()["silent_s"] == 5
+    clock.t = 40
+    meter.add(np.full(1_000, 1e-4, dtype=np.float32))
+    snap = meter.snapshot()
+    assert snap["silent_s"] == 40
+    assert snap["rms_dbfs"] == pytest.approx(-80.0, abs=0.1)
+    assert snap["clipped_pct"] == 0
+
+
+def test_pipeline_health_marks_a_silent_input_dead_at_the_audio_threshold(tmp_path):
+    from sdr_rx.health import HealthTracker
+
+    health = HealthTracker(rms_threshold=audio_input.silence_rms(), flat_carrier_seconds=30)
+    pipeline = AudioInputPipeline("HOME", "WX1", FakePublisher(), ChannelRingBuffer(tmp_path, "WX1", window_seconds=1), health=health)
+    hiss = np.full(5_000, 1e-3, dtype=np.float32)  # -60 dBFS: a sound card's own noise, not a radio
+    assert health.sample("HOME", "WX1", hiss, now=0.0).dead is False
+    assert health.sample("HOME", "WX1", hiss, now=31.0).dead is True
+    pipeline.process(_tone())
+    assert pipeline.level.snapshot()["silent_s"] == 0

@@ -10,9 +10,11 @@ line-out doesn't carry.
 
 from __future__ import annotations
 
+import math
 import subprocess
 import sys
 import time
+from collections import deque
 from dataclasses import dataclass
 from typing import Callable
 
@@ -29,6 +31,60 @@ from .ring_buffer import ChannelRingBuffer
 CHUNK_SAMPLES = BIN_RATE_HZ // 10
 # A dead audio server makes ffmpeg exit at once; don't respawn it in a tight loop.
 REOPEN_DELAY_S = 2.0
+# NWR never pauses, and a radio on station measured >= -31 dBFS between words; -50 leaves margin
+# above a sound card's own noise floor, so "silent" means the radio is off, detuned or unplugged.
+SILENCE_DBFS = -50.0
+# s16 full scale arrives as 32767/32768 after ffmpeg's float conversion.
+CLIP_LEVEL = 0.999
+LEVEL_WINDOW_S = 10.0
+
+
+def dbfs(x: float) -> float:
+    return 20.0 * math.log10(x) if x > 0 else -120.0
+
+
+def silence_rms(silence_dbfs: float = SILENCE_DBFS) -> float:
+    return 10.0 ** (silence_dbfs / 20.0)
+
+
+class LevelMeter:
+    """Rolling input level for the status board: a sound card has no SNR or
+    spectrum, so level, clipping and time-since-audio are its health. A
+    clipped SAME header doesn't decode, hence clipping as its own figure."""
+
+    def __init__(self, window_s: float = LEVEL_WINDOW_S, silence_dbfs: float = SILENCE_DBFS, clock=time.monotonic):
+        self._window_s = window_s
+        self._silence_rms = silence_rms(silence_dbfs)
+        self._clock = clock
+        self._chunks: deque[tuple[float, float, float, int, int]] = deque()
+        self._started = clock()
+        self._last_sound: float | None = None
+
+    def add(self, audio: np.ndarray) -> None:
+        if audio.size == 0:
+            return
+        now = self._clock()
+        a = np.abs(np.asarray(audio, dtype=np.float32))
+        sq = float(np.mean(a.astype(np.float64) ** 2))
+        self._chunks.append((now, sq, float(a.max()), int(np.count_nonzero(a >= CLIP_LEVEL)), int(a.size)))
+        if math.sqrt(sq) >= self._silence_rms:
+            self._last_sound = now
+        while self._chunks and now - self._chunks[0][0] > self._window_s:
+            self._chunks.popleft()
+
+    def snapshot(self) -> dict:
+        now = self._clock()
+        since = self._last_sound if self._last_sound is not None else self._started
+        out = {"silent_s": round(now - since, 1)}
+        if self._chunks:
+            n = sum(c[4] for c in self._chunks)
+            mean_sq = sum(c[1] * c[4] for c in self._chunks) / n
+            out.update(
+                rms_dbfs=round(dbfs(math.sqrt(mean_sq)), 1),
+                peak_dbfs=round(dbfs(max(c[2] for c in self._chunks)), 1),
+                clipped_pct=round(100.0 * sum(c[3] for c in self._chunks) / n, 3),
+            )
+        return out
 
 
 @dataclass(frozen=True)
@@ -101,20 +157,23 @@ class AudioInputPipeline:
         ring_buffer: ChannelRingBuffer,
         health: HealthTracker | None = None,
         live: bool = True,
+        level: LevelMeter | None = None,
     ):
         self.site = site
         self.channel = channel
         self._publisher = publisher
         self._ring_buffer = ring_buffer
-        self._health = health or HealthTracker()
+        self._health = health or HealthTracker(rms_threshold=silence_rms())
         self._voice_filter = VoiceBandFilter()
         self._live = live
+        self.level = level or LevelMeter()
 
     def process(self, audio: np.ndarray) -> None:
         if audio.size == 0:
             return
         self._ring_buffer.write(audio)
         self._health.sample(self.site, self.channel, audio)
+        self.level.add(audio)
         self._publisher.publish(TOPIC_SAME, self.site, self.channel, 22050, to_s16le(to_multimon_rate(audio)))
         if self._live:
             live_audio = self._voice_filter.process(audio)
