@@ -44,7 +44,12 @@ services:
     restart: unless-stopped
     environment:
       TOCSIN_MODE: *mode
+      # sdr (RTL-SDR, compose.sdr.yaml) or audio (a radio's line-out, compose.audio.yaml).
+      SDR_RX_INPUT: ${SDR_RX_INPUT:-sdr}
       SDR_RX_DEVICES: ${SDR_RX_DEVICES:-}
+      # audio mode only: site:channel:source (`make audio-sources`), and the level below which it reads as dead.
+      SDR_RX_AUDIO_INPUT: ${SDR_RX_AUDIO_INPUT:-}
+      SDR_RX_AUDIO_SILENCE_DBFS: ${SDR_RX_AUDIO_SILENCE_DBFS:--50}
       # Raise if SAME fails to decode, lower if the spectrum saturates.
       SDR_RX_GAIN_DB: ${SDR_RX_GAIN_DB:-30}
       # Channelizer size = sample rate / 25 kHz. 12 (300 kS/s) computes just the seven weather channels at about a

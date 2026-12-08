@@ -1,4 +1,4 @@
-.PHONY: help pull deploy-offgrid deploy-hybrid up-offgrid up-hybrid dev dev-ui dev-stack down bench-channelizer sdr-devices fetch-models test test-stt-remote db-clear-alerts
+.PHONY: help pull deploy-offgrid deploy-hybrid up-offgrid up-hybrid dev dev-ui dev-stack down bench-channelizer sdr-devices audio-sources fetch-models test test-stt-remote db-clear-alerts
 
 .DEFAULT_GOAL := help
 
@@ -19,14 +19,15 @@ help:
 	@printf "  %-17s %s\n" "test" "Run the test suite for every service that has one"
 	@printf "  %-17s %s\n" "test-stt-remote" "Test remote Whisper HTTP transcription endpoint"
 	@printf "  %-17s %s\n" "sdr-devices" "List rtlsdr device serials, for setting SDR_RX_DEVICES"
+	@printf "  %-17s %s\n" "audio-sources" "List sound-card sources, for setting SDR_RX_AUDIO_INPUT (SDR_RX_INPUT=audio)"
 	@printf "  %-17s %s\n" "bench-channelizer" "Run the channelizer CPU throughput benchmark"
 	@printf "  %-17s %s\n" "fetch-models" "Pre-stage STT model weights into ./models/ (offgrid-required)"
 	@printf "  %-17s %s\n" "db-clear-alerts" "Wipe the alerts table and resync it under the current NWS_POLLER_AREAS/ZONES"
 	@echo ""
 	@echo "See README.md and docs/design/master-prompt.md for details."
 
-# offgrid and hybrid are the two *deployment* modes -- both assume the SDR is
-# attached, so both must map the USB bus. That mapping lives in
+# offgrid and hybrid are the two *deployment* modes -- both assume a receiver is
+# attached (an SDR unless SDR_RX_INPUT=audio, see below), so both must map the USB bus. That mapping lives in
 # compose.sdr.yaml, and `docker compose` picks its overlay list up from
 # COMPOSE_FILE in .env -- which is also the single switch for the *mesh*
 # overlay, so these targets can't just pass a fixed `-f` list without silently
@@ -40,29 +41,35 @@ ENV_COMPOSE_FILE := $(shell sed -n 's/^[[:space:]]*COMPOSE_FILE[[:space:]]*=[[:s
 # compose.yaml alone is what `docker compose` itself defaults to when .env is
 # absent or says nothing -- don't invent a mesh overlay nobody asked for.
 BASE_COMPOSE_FILE := $(if $(ENV_COMPOSE_FILE),$(ENV_COMPOSE_FILE),compose.yaml)
-SDR_COMPOSE_FILE := $(if $(findstring compose.sdr.yaml,$(BASE_COMPOSE_FILE)),$(BASE_COMPOSE_FILE),$(BASE_COMPOSE_FILE):compose.sdr.yaml)
+# SDR_RX_INPUT=audio (a radio's line-out into a sound card) swaps the USB passthrough for the
+# host audio socket (compose.audio.yaml); the two input overlays never stack.
+ENV_SDR_RX_INPUT := $(strip $(subst ",,$(subst ',,$(shell sed -n 's/^[[:space:]]*SDR_RX_INPUT[[:space:]]*=[[:space:]]*//p' .env 2>/dev/null | tail -1))))
+INPUT_OVERLAY := $(if $(filter audio,$(ENV_SDR_RX_INPUT)),compose.audio.yaml,compose.sdr.yaml)
+UNUSED_OVERLAY := $(if $(filter audio,$(ENV_SDR_RX_INPUT)),compose.sdr.yaml,compose.audio.yaml)
+BASE_FOR_INPUT := $(subst :$(UNUSED_OVERLAY),,$(BASE_COMPOSE_FILE))
+INPUT_COMPOSE_FILE := $(if $(findstring $(INPUT_OVERLAY),$(BASE_FOR_INPUT)),$(BASE_FOR_INPUT),$(BASE_FOR_INPUT):$(INPUT_OVERLAY))
 
 # TOCSIN_MODE selects the compose profile; see docs/design/master-prompt.md §1, §8.
 # COMPOSE_FILE is exported here rather than left to .env because a shell
 # environment value takes precedence over .env's, which is what lets the
 # append above actually win.
 up-offgrid:
-	TOCSIN_MODE=offgrid COMPOSE_FILE=$(SDR_COMPOSE_FILE) docker compose --profile offgrid up --build
+	TOCSIN_MODE=offgrid COMPOSE_FILE=$(INPUT_COMPOSE_FILE) docker compose --profile offgrid up --build
 
 up-hybrid:
-	TOCSIN_MODE=hybrid COMPOSE_FILE=$(SDR_COMPOSE_FILE) docker compose --profile hybrid up --build
+	TOCSIN_MODE=hybrid COMPOSE_FILE=$(INPUT_COMPOSE_FILE) docker compose --profile hybrid up --build
 
 # Production path: images are built by CI (.github/workflows/images.yml) and
 # pulled here, so the host never compiles anything. Pin TOCSIN_VERSION in .env
 # to a release tag (or sha-<short>) instead of the moving `latest`.
 pull:
-	COMPOSE_FILE=$(SDR_COMPOSE_FILE) docker compose --profile offgrid --profile hybrid pull
+	COMPOSE_FILE=$(INPUT_COMPOSE_FILE) docker compose --profile offgrid --profile hybrid pull
 
 deploy-offgrid: pull
-	TOCSIN_MODE=offgrid COMPOSE_FILE=$(SDR_COMPOSE_FILE) docker compose --profile offgrid up -d --pull never
+	TOCSIN_MODE=offgrid COMPOSE_FILE=$(INPUT_COMPOSE_FILE) docker compose --profile offgrid up -d --pull never
 
 deploy-hybrid: pull
-	TOCSIN_MODE=hybrid COMPOSE_FILE=$(SDR_COMPOSE_FILE) docker compose --profile hybrid up -d --pull never
+	TOCSIN_MODE=hybrid COMPOSE_FILE=$(INPUT_COMPOSE_FILE) docker compose --profile hybrid up -d --pull never
 
 # Frontend-only dev server with realistic mock data & live SSE events (starts in < 1s)
 dev-ui:
@@ -93,7 +100,7 @@ up-dev: dev-stack
 # set bring-up created. Safe on a machine with no USB bus: `down` never starts a
 # container, so an unsatisfiable `devices:` mapping is only ever parsed here.
 down:
-	COMPOSE_FILE=$(SDR_COMPOSE_FILE) docker compose --profile offgrid --profile hybrid down --remove-orphans
+	COMPOSE_FILE=$(INPUT_COMPOSE_FILE) docker compose --profile offgrid --profile hybrid down --remove-orphans
 
 # CPU throughput benchmark for the channelizer, per docs/design/master-prompt.md §6
 # ("to be benchmarked rather than trusted") and hazard #2 in §3.
@@ -105,13 +112,19 @@ bench-channelizer:
 # the sdr-rx image so it sees the same SoapySDR install the real service
 # will use; requires the dongle plugged in and the host prerequisites in
 # that README already done (module blacklist, udev rule).
-# Explicit `-f`, not $(SDR_COMPOSE_FILE): enumerating dongles needs exactly the
+# Explicit `-f`, not $(INPUT_COMPOSE_FILE): enumerating dongles needs exactly the
 # base file plus the USB passthrough and nothing else, so this diagnostic works
 # the same whether or not .env exists and never drags in the mesh overlay's
 # serial-device mapping, which has nothing to do with finding an RTL-SDR.
 sdr-devices:
 	docker compose -f compose.yaml -f compose.sdr.yaml build sdr-rx
 	docker compose -f compose.yaml -f compose.sdr.yaml run --rm -e SDR_RX_LIST_DEVICES=1 sdr-rx
+
+# Lists sources from inside the sdr-rx image through compose.audio.yaml's socket mount, so a name
+# that shows up here is one sdr-rx can actually open. Use it as the last field of SDR_RX_AUDIO_INPUT.
+audio-sources:
+	docker compose -f compose.yaml -f compose.audio.yaml build sdr-rx
+	docker compose -f compose.yaml -f compose.audio.yaml run --rm --no-deps --entrypoint ffmpeg sdr-rx -hide_banner -sources pulse
 
 # Pre-stage STT model weights into ./models/ (bind-mounted read-only into
 # stt-worker, see compose.yaml) while network is still available -- offgrid
@@ -141,9 +154,9 @@ fetch-models:
 # network), and nws-poller repopulates CAP-sourced ones under the
 # corrected area/zone list on its next poll.
 db-clear-alerts:
-	COMPOSE_FILE=$(SDR_COMPOSE_FILE) docker compose exec -T timescaledb \
+	COMPOSE_FILE=$(INPUT_COMPOSE_FILE) docker compose exec -T timescaledb \
 		psql -U tocsin -d tocsin -c "TRUNCATE alerts;"
-	COMPOSE_FILE=$(SDR_COMPOSE_FILE) docker compose restart fusion
+	COMPOSE_FILE=$(INPUT_COMPOSE_FILE) docker compose restart fusion
 	@echo "db-clear-alerts: alerts table cleared, fusion restarted -- it will resync under the current NWS_POLLER_AREAS/NWS_POLLER_ZONES on its next poll."
 
 # Run the test suite for every service that has one.
