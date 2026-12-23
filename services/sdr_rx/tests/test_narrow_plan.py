@@ -29,7 +29,7 @@ def test_validate_num_bins_accepts_real_rtl_rates_and_rejects_the_rest():
 def test_all_bins_for_the_narrow_plan_still_contain_the_seven_weather_channels():
     bins = all_bins(12)
     assert [b.k for b in bins] == list(range(-6, 6))
-    assert [b.channel for b in bins if b.channel] == [f"WX{i}" for i in range(1, 8)]
+    assert sorted(b.channel for b in bins if b.channel) == [f"WX{i}" for i in range(1, 8)]
     assert len(nwr_bins()) == 7
 
 

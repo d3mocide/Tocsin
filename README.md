@@ -275,6 +275,18 @@ dispatch never need any of this).
    matters for your deployment, put auth in the reverse proxy itself (Caddy's `basicauth`,
    an OAuth2 forward-auth proxy, etc.) until backend auth exists.
 
+## Upgrading
+
+**Channel names now follow NOAA's official numbers** (WX1 = 162.550, WX2 = 162.400, WX3 = 162.475,
+WX4 = 162.425, WX5 = 162.450, WX6 = 162.500, WX7 = 162.525). Older builds numbered the channels in frequency
+order, so the same station had a different name. After pulling the new images:
+
+1. Rename the channels in `.env` (`LIVE_AUDIO_CHANNELS`, `LIVE_TRANSCRIPTION_CHANNEL`, and the channel in an
+   audio-mode `SDR_RX_DEVICES`): old WX1-WX7 become WX2, WX4, WX5, WX3, WX6, WX7, WX1.
+2. `make db-renumber-channels` renames stored records to match (runs once; a second run is refused).
+3. Restart the stack. Icecast mounts change name with the channel (`/PDX-WX7.ogg` becomes `/PDX-WX1.ogg`
+   for 162.550).
+
 ## Troubleshooting
 
 ### The web UI won't load at `http://<host>:8080/`

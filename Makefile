@@ -1,4 +1,4 @@
-.PHONY: help pull deploy-offgrid deploy-hybrid up-offgrid up-hybrid dev dev-ui dev-stack down bench-channelizer sdr-devices audio-sources fetch-models test test-stt-remote db-clear-alerts
+.PHONY: help pull deploy-offgrid deploy-hybrid up-offgrid up-hybrid dev dev-ui dev-stack down bench-channelizer sdr-devices audio-sources fetch-models test test-stt-remote db-clear-alerts db-renumber-channels
 
 .DEFAULT_GOAL := help
 
@@ -23,6 +23,7 @@ help:
 	@printf "  %-17s %s\n" "bench-channelizer" "Run the channelizer CPU throughput benchmark"
 	@printf "  %-17s %s\n" "fetch-models" "Pre-stage STT model weights into ./models/ (offgrid-required)"
 	@printf "  %-17s %s\n" "db-clear-alerts" "Wipe the alerts table and resync it under the current NWS_POLLER_AREAS/ZONES"
+	@printf "  %-17s %s\n" "db-renumber-channels" "One-off: rename stored WX channels to NOAA's official numbers (upgrade step)"
 	@echo ""
 	@echo "See README.md and docs/design/master-prompt.md for details."
 
@@ -158,6 +159,15 @@ db-clear-alerts:
 		psql -U tocsin -d tocsin -c "TRUNCATE alerts;"
 	COMPOSE_FILE=$(INPUT_COMPOSE_FILE) docker compose restart fusion
 	@echo "db-clear-alerts: alerts table cleared, fusion restarted -- it will resync under the current NWS_POLLER_AREAS/NWS_POLLER_ZONES on its next poll."
+
+# One-off upgrade step for the switch to NOAA's official channel numbers (WX1 = 162.550): renames the
+# channel on stored health samples, transcripts, dispatches and alerts. Update LIVE_AUDIO_CHANNELS and
+# LIVE_TRANSCRIPTION_CHANNEL in .env to the new names too. Refuses to run twice.
+db-renumber-channels:
+	COMPOSE_FILE=$(INPUT_COMPOSE_FILE) docker compose stop sdr-rx
+	COMPOSE_FILE=$(INPUT_COMPOSE_FILE) docker compose exec -T timescaledb \
+		psql -v ON_ERROR_STOP=1 -U tocsin -d tocsin < deploy/sql/renumber-nwr-channels.sql
+	COMPOSE_FILE=$(INPUT_COMPOSE_FILE) docker compose start sdr-rx
 
 # Run the test suite for every service that has one.
 test:

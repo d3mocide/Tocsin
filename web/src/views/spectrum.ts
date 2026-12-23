@@ -17,21 +17,16 @@ import type { SpectrumSnapshot } from "../types";
  * tab has been open.
  */
 
-// Channel numbering follows design doc §3's table (k=-4 -> 162.400 ->
-// WX1, ascending), which is what `sdr_rx/channels.py` publishes and what
-// every other panel, Icecast mount, and decoded alert on this page is
-// labelled with. It is deliberately not the NOAA/scanner numbering
-// (WX1=162.550): this axis exists to line the waterfall up with *this*
-// system's channels, and two numberings on one screen is how the axis
-// came to read WX2 WX4 WX5 WX3 WX6 WX7 WX1 from left to right.
+// NOAA's official numbering, the same names `sdr_rx/channels.py` publishes (design doc §3). It is not in
+// frequency order, so the axis correctly reads WX2 WX4 WX5 WX3 WX6 WX7 WX1 from left to right.
 const NWR_CHANNEL_NAMES = new Map([
-  [162_400_000, "WX1"],
-  [162_425_000, "WX2"],
-  [162_450_000, "WX3"],
-  [162_475_000, "WX4"],
-  [162_500_000, "WX5"],
-  [162_525_000, "WX6"],
-  [162_550_000, "WX7"],
+  [162_400_000, "WX2"],
+  [162_425_000, "WX4"],
+  [162_450_000, "WX5"],
+  [162_475_000, "WX3"],
+  [162_500_000, "WX6"],
+  [162_525_000, "WX7"],
+  [162_550_000, "WX1"],
 ]);
 
 const AXIS_HEIGHT = 26;

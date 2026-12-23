@@ -1,7 +1,7 @@
 """Single-pole DC blocker for the complex baseband stream.
 
 The LO sits on a bin edge (see channels.py), so the RTL-SDR's DC spike
-straddles WX4/WX5. This must run before channelization or it leaks into
+straddles WX3/WX6 (162.475/162.500 MHz). This must run before channelization or it leaks into
 both of those channels.
 """
 

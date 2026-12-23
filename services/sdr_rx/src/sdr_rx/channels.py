@@ -35,14 +35,15 @@ def validate_num_bins(num_bins: int) -> int:
 # of the CPU for the same 50 kHz per-channel output. Deployments pick with SDR_RX_NUM_BINS (compose sets 12).
 NUM_BINS = validate_num_bins(int(os.environ.get("SDR_RX_NUM_BINS", "48")))
 
+# NOAA's official channel numbers, as on every weather radio and NWS station list; not in frequency order.
 NWR_CHANNEL_NAMES = {
-    -4: "WX1",
-    -3: "WX2",
-    -2: "WX3",
-    -1: "WX4",
-    0: "WX5",
-    1: "WX6",
-    2: "WX7",
+    -4: "WX2",  # 162.400
+    -3: "WX4",  # 162.425
+    -2: "WX5",  # 162.450
+    -1: "WX3",  # 162.475
+    0: "WX6",  # 162.500
+    1: "WX7",  # 162.525
+    2: "WX1",  # 162.550
 }
 
 

@@ -164,13 +164,13 @@ def test_odd_frame_correction_is_required_for_phase_stability():
 def test_all_seven_nwr_channels_map_to_expected_bins():
     names = {b.channel: b.k for b in nwr_bins()}
     assert names == {
-        "WX1": -4,
-        "WX2": -3,
-        "WX3": -2,
-        "WX4": -1,
-        "WX5": 0,
-        "WX6": 1,
-        "WX7": 2,
+        "WX2": -4,
+        "WX4": -3,
+        "WX5": -2,
+        "WX3": -1,
+        "WX6": 0,
+        "WX7": 1,
+        "WX1": 2,
     }
     assert bin_frequency_hz(0) == LO_HZ + 12_500.0
 

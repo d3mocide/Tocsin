@@ -89,7 +89,7 @@ The channel grid lands on bin centers by construction:
 
 | Parameter | Value | Rationale |
 |---|---|---|
-| Tuner LO | 162.4875 MHz | Bin *edge*, not a channel — DC spike falls between WX4 and WX5 |
+| Tuner LO | 162.4875 MHz | Bin *edge*, not a channel — DC spike falls between WX3 (162.475) and WX6 (162.500) |
 | Sample rate | 1.2 MS/s | Inside RTL's stable 0.9–3.2 MS/s window; 1.2e6 / 25e3 = 48 exactly |
 | Channelizer | 48-bin odd-stacked PFB | Bins at LO + (k+0.5)·25 kHz land dead-center on all seven NWR channels |
 | Decimation | D = 24 (2× oversampled) | D = M aliases at channel edges; 2× oversampling gives clean rolloff |
@@ -101,13 +101,15 @@ The channel grid lands on bin centers by construction:
 
 | k | Frequency | Channel |
 |---|---|---|
-| -4 | 162.400 | WX1 |
-| -3 | 162.425 | WX2 |
-| -2 | 162.450 | WX3 |
-| -1 | 162.475 | WX4 |
-| 0 | 162.500 | WX5 |
-| 1 | 162.525 | WX6 |
-| 2 | 162.550 | WX7 |
+| -4 | 162.400 | WX2 |
+| -3 | 162.425 | WX4 |
+| -2 | 162.450 | WX5 |
+| -1 | 162.475 | WX3 |
+| 0 | 162.500 | WX6 |
+| 1 | 162.525 | WX7 |
+| 2 | 162.550 | WX1 |
+
+Channel names are NOAA's official numbers, which are not in frequency order.
 
 All 48 bins are computed (the FFT costs the same either way). The 41 unused bins feed the
 spectrum/waterfall display as free occupancy data.
@@ -123,7 +125,7 @@ spectrum/waterfall display as free occupancy data.
    after the polyphase arms, single `np.fft.fft(..., axis=1)`. This is the difference
    between ~15% of a core and not keeping up on a Pi.
 3. **DC-block before channelizing.** The LO sits on a bin edge, so the RTL DC spike
-   straddles WX4/WX5. Single-pole IIR high-pass on the complex stream:
+   straddles WX3/WX6 (162.475/162.500). Single-pole IIR high-pass on the complex stream:
    `y[n] = x[n] - x[n-1] + 0.9995*y[n-1]`.
 
 ### Output contract
