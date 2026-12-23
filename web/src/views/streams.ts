@@ -55,7 +55,14 @@ interface Row {
   audio: HTMLAudioElement | null;
   link: HTMLAnchorElement;
   url: string;
+  last: StreamRow;
+  lastSeen: number;
+  stop: () => void;
 }
+
+// A mount vanishes from /streams while sdr-rx restarts; keep its player (shown off air) this long so a
+// reconnecting listener is not cut off by the element being detached, which the browser treats as a pause.
+const MISSING_GRACE_MS = 120_000;
 
 export class StreamsView {
   private readonly container: HTMLElement;
@@ -97,7 +104,9 @@ export class StreamsView {
       );
     }
 
-    if (streams.streams.length === 0) {
+    const inGrace = [...this.rows.values()].some((entry) => Date.now() - entry.lastSeen < MISSING_GRACE_MS);
+    if (streams.streams.length === 0 && !inGrace) {
+      for (const entry of this.rows.values()) entry.stop();
       this.rows.clear();
       nodes.push(
         el("p", {
@@ -121,8 +130,15 @@ export class StreamsView {
       const url = playbackUrl(row, publicBase, icecastPort);
       return this.rowFor(row, url.startsWith("/") ? withKey(url) : url);
     });
-    for (const mount of [...this.rows.keys()]) {
-      if (!streams.streams.some((row) => row.mount === mount)) this.rows.delete(mount);
+    const now = Date.now();
+    for (const [mount, entry] of [...this.rows]) {
+      if (streams.streams.some((row) => row.mount === mount)) continue;
+      if (now - entry.lastSeen < MISSING_GRACE_MS) {
+        visible.push(this.rowFor({ ...entry.last, on_air: false }, entry.url, false));
+      } else {
+        entry.stop();
+        this.rows.delete(mount);
+      }
     }
     reconcile(this.list, visible);
 
@@ -130,15 +146,19 @@ export class StreamsView {
     reconcile(this.container, nodes);
   }
 
-  private rowFor(row: StreamRow, url: string): HTMLElement {
+  private rowFor(row: StreamRow, url: string, seen = true): HTMLElement {
     let entry = this.rows.get(row.mount);
     if (!entry) {
       entry = createRow(row, url, this.oggPlayable);
       this.rows.set(row.mount, entry);
     }
+    if (seen) {
+      entry.last = row;
+      entry.lastSeen = Date.now();
+    }
 
     entry.node.className = row.on_air ? "stream on-air" : "stream off-air";
-    replaceChildren(entry.header, ...headerParts(row));
+    replaceChildren(entry.header, ...headerParts(row, isPlaying(entry.audio)));
     if (url !== entry.url) {
       entry.url = url;
       entry.link.href = url;
@@ -157,28 +177,85 @@ function createRow(row: StreamRow, url: string, oggPlayable: boolean): Row {
     : null;
   const link = el("a", { class: "stream-link", text: row.mount, attrs: { href: url, rel: "noreferrer" } });
 
+  const node = el("li", {}, header, audio, link);
+  const entry: Row = { node, header, audio, link, url, last: row, lastSeen: Date.now(), stop: () => {} };
   if (audio) {
     audio.volume = 0.5;
-    audio.addEventListener("play", () => {
-      header.querySelector(".stream-equalizer")?.classList.add("eq-active");
-    });
-    audio.addEventListener("pause", () => {
-      header.querySelector(".stream-equalizer")?.classList.remove("eq-active");
-    });
-    audio.addEventListener("ended", () => {
-      header.querySelector(".stream-equalizer")?.classList.remove("eq-active");
-    });
+    const setEq = () => header.querySelector(".stream-equalizer")?.classList.toggle("eq-active", isPlaying(audio));
+    for (const name of ["play", "playing", "pause", "ended", "error"]) audio.addEventListener(name, setEq);
+    entry.stop = keepListening(audio, () => entry.url);
   }
-
-  const node = el("li", {}, header, audio, link);
-  return { node, header, audio, link, url };
+  return entry;
 }
 
-function headerParts(row: StreamRow): (HTMLElement | null)[] {
+function isPlaying(audio: HTMLAudioElement | null): boolean {
+  return !!audio && !audio.paused && !audio.ended && !audio.error;
+}
+
+const RECONNECT_MIN_MS = 2_000;
+const RECONNECT_MAX_MS = 30_000;
+const STALL_MS = 20_000;
+
+/** A live mount drops whenever sdr-rx or live-audio restarts, and the element then just stops; while the
+ * listener hasn't pressed pause, reconnect with backoff, and also when playback silently stops advancing. */
+function keepListening(audio: HTMLAudioElement, currentUrl: () => string): () => void {
+  let wanted = false;
+  let delay = RECONNECT_MIN_MS;
+  let timer: number | undefined;
+  let lastTime = 0;
+  let lastAdvance = Date.now();
+
+  const reconnect = () => {
+    if (!wanted || timer !== undefined) return;
+    timer = window.setTimeout(() => {
+      timer = undefined;
+      if (!wanted) return;
+      audio.src = currentUrl();
+      void audio.play().catch(() => reconnect());
+      delay = Math.min(delay * 2, RECONNECT_MAX_MS);
+    }, delay);
+  };
+
+  audio.addEventListener("play", () => {
+    wanted = true;
+    lastAdvance = Date.now();
+  });
+  audio.addEventListener("playing", () => {
+    delay = RECONNECT_MIN_MS;
+  });
+  // A pause the browser fires because the stream ended or failed is not the listener's choice.
+  audio.addEventListener("pause", () => {
+    if (!audio.ended && !audio.error) wanted = false;
+  });
+  audio.addEventListener("ended", reconnect);
+  audio.addEventListener("error", reconnect);
+  audio.addEventListener("timeupdate", () => {
+    if (audio.currentTime !== lastTime) {
+      lastTime = audio.currentTime;
+      lastAdvance = Date.now();
+    }
+  });
+  const watchdog = window.setInterval(() => {
+    if (wanted && !audio.paused && Date.now() - lastAdvance > STALL_MS) {
+      lastAdvance = Date.now();
+      reconnect();
+    }
+  }, 5_000);
+  return () => {
+    wanted = false;
+    window.clearInterval(watchdog);
+    if (timer !== undefined) window.clearTimeout(timer);
+  };
+}
+
+function headerParts(row: StreamRow, playing: boolean): (HTMLElement | null)[] {
   const label = row.site && row.channel ? `${row.site} · ${row.channel}` : row.mount;
+  const equalizer = equalizerVisualizer();
+  // The header is rebuilt on every poll; carry the playing state over or the bars freeze mid-stream.
+  equalizer.classList.toggle("eq-active", playing);
   return [
     el("span", { class: "stream-name", text: label }),
-    equalizerVisualizer(),
+    equalizer,
     row.on_air ? badge("on air", "alive") : badge("off air", "dead"),
     row.feeder_alive === false ? badge("feeder dead", "dead") : null,
     typeof row.listeners === "number"
