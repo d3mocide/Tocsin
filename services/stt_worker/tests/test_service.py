@@ -406,6 +406,20 @@ def test_live_capture_transcribes_locally_and_tags_ambient_defaults(tmp_path):
     assert result.text == "ambient narration"
 
 
+def test_live_capture_with_no_speech_is_not_recorded(tmp_path):
+    wav_path = tmp_path / "clip.wav"
+    _write_wav(wav_path, [1, 2, 3])
+    sink = FakeSink()
+    worker = TranscriptionWorker(
+        model_path="/models/m.bin",
+        work_dir=tmp_path / "work",
+        sink=sink,
+        whisper_run=_fake_whisper_run(Transcript(text="  ", segments=())),
+    )
+    worker.handle_capture(_live_payload(wav_path))
+    assert sink.transcripts == []
+
+
 def test_live_capture_dropped_when_no_local_floor(tmp_path):
     wav_path = tmp_path / "clip.wav"
     _write_wav(wav_path, [1, 2, 3])

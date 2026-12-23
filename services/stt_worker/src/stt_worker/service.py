@@ -194,6 +194,11 @@ class TranscriptionWorker:
             result = check_transcript(transcript)
             text = transcript.text if result.passed else ""
 
+            # Ambient chunks of noise or dead air come back empty; storing them fills the live feed with blank rows.
+            if capture_kind == "live" and result.passed and not text.strip():
+                print(f"stt-worker: live {payload['site']}/{payload['channel']}: <no speech>", file=sys.stderr, flush=True)
+                return
+
             guarded = GuardedTranscript(
                 site=payload["site"],
                 channel=payload["channel"],

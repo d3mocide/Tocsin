@@ -2962,3 +2962,9 @@ verified). Phase 2's real-SAME-decode gap (the last thing this note used to flag
 - Verified on a laptop (HD 838WB radio into the headset jack, hybrid mode, remote Whisper): live transcripts of
   the forecast on `LAPTOP/WX1` within a minute of start. Not yet verified: a SAME header through this path
   (needs a weekly test or a recorded header played into the line-in).
+- **2026-12-22:** Channel names switched to NOAA's official numbers (WX1 = 162.550 ...) in `sdr_rx/channels.py`,
+  the spectrum axis and design doc §3; one-off `make db-renumber-channels` (`deploy/sql/renumber-nwr-channels.sql`)
+  renames stored rows and was tested on a copy of a live database. Also: the live player reconnects after a mount
+  drops (sdr-rx or live-audio restart) instead of going silent, the equalizer no longer freezes on each `/streams`
+  poll, the hero banner frosts the backdrop moon/sun behind its headline, and stt-worker stops storing empty live
+  chunks (noise) that showed as blank rows.
