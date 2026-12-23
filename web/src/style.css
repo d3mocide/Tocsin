@@ -3009,7 +3009,10 @@ footer {
   background:
     radial-gradient(120% 160% at 0% 0%, rgb(103 232 249 / 8%), transparent 55%),
     radial-gradient(120% 160% at 100% 100%, rgb(167 139 250 / 9%), transparent 55%),
-    rgb(8 10 22 / 22%);
+    rgb(8 10 22 / 62%);
+  /* The backdrop's moon and sun can sit right behind the headline; frost them so the text stays readable. */
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
   box-shadow: var(--shadow), inset 0 1px 0 var(--edge-hi);
 }
 
